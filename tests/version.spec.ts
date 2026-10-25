@@ -1,4 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { WORKBUDDY_CONNECT_VERSION } from '../src/version.ts'
 
@@ -51,13 +54,42 @@ describe('package version sync', () => {
     ).not.toHaveLength(0)
   })
 
-  it('built bundles need no runtime import of the atomic-write helper', () => {
+  it('built bundles need no runtime import of bundled host utilities', () => {
     const libDir = new URL('../lib/', import.meta.url)
     if (!existsSync(libDir)) return
+    const bundledPackages = ['dsh-atomic-write', 'dsh-home-paths']
     for (const name of readdirSync(libDir).filter(name => name.endsWith('.js'))) {
       const source = readFileSync(new URL(`../lib/${name}`, import.meta.url), 'utf8')
-      expect(source, `${name} still requires the host atomic-write package`)
-        .not.toMatch(/(?:from\s*|import\s*\(|require\s*\()\s*['"]@deepseek-ai\/dsh-atomic-write['"]/)
+      for (const packageName of bundledPackages) {
+        const runtimeImport = new RegExp(
+          `(?:from\\s*|import\\s*\\(|require\\s*\\()\\s*['"]@deepseek-ai/${packageName}['"]`,
+        )
+        expect(source, `${name} still requires the host ${packageName} package`)
+          .not.toMatch(runtimeImport)
+      }
+    }
+  })
+
+  it('standalone CLI starts without profile or host node_modules', () => {
+    const libDir = new URL('../lib/', import.meta.url)
+    if (!existsSync(libDir)) return
+    const tempDir = mkdtempSync(join(tmpdir(), 'dsh-workbuddy-connect-cli-'))
+    try {
+      cpSync(libDir, join(tempDir, 'lib'), { recursive: true })
+      const result = spawnSync(process.execPath, [join(tempDir, 'lib', 'bin.js'), '--help'], {
+        encoding: 'utf8',
+        env: { ...process.env, DSH_HOME: join(tempDir, 'dsh-home') },
+      })
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+      expect(result.stdout).toContain('Usage: dsh-workbuddy-connect')
+      expect(result.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
+    } finally {
+      // Sandboxed hosts may intercept fs cleanup; KEEP_TEMP lets those runs
+      // leave diagnostics behind without turning the smoke test itself into
+      // a cleanup failure.
+      if (process.env.DSH_WORKBUDDY_TEST_KEEP_TEMP !== '1') {
+        rmSync(tempDir, { recursive: true, force: true })
+      }
     }
   })
 })
@@ -66,14 +98,11 @@ describe('peer manifest pins the verified DSH cores', () => {
   /**
    * #69's lesson: a caret on a prerelease arm (`^0.2.0-rc.1`) silently
    * admits every later rc of the same tuple — semver auto-extends support
-   * nobody verified. Since 0.7.0 the seven DSH service peers are pinned to
-   * exactly the cores this release was smoke-tested on; extending support
-   * means editing this list after a real run, not letting a caret do it.
-   * Since 0.7.7 the list was 0.2.1-rc.1 alone: 0.2.0-rc.2 cannot be
-   * smoke-tested anymore alongside it, and an untested arm is support
-   * nobody verified. This candidate targets 0.2.1-rc.2 and bundles the
-   * official atomic-write helper. Local checks do not replace Desktop
-   * acceptance testing.
+   * nobody verified. DSH service peers are pinned to exactly the cores this
+   * release was smoke-tested on; extending support means editing this list
+   * after a real run, not letting a caret do it. This candidate targets
+   * 0.2.1-rc.3 and bundles the official atomic-write and home-paths helpers.
+   * Local checks do not replace Desktop acceptance testing.
    *
    * #74's lesson on top of it: pi-ai must NOT be a dual-arm range. An
    * in-place upgrade from a 0.6.x-era pnpm profile keeps satisfying
@@ -87,7 +116,6 @@ describe('peer manifest pins the verified DSH cores', () => {
    */
   const DSH_SERVICE_PEERS = [
     '@deepseek-ai/dsh-attachment',
-    '@deepseek-ai/dsh-home-paths',
     '@deepseek-ai/dsh-host-webserver',
     '@deepseek-ai/dsh-llm',
     '@deepseek-ai/dsh-llm-pi-ai',
@@ -99,18 +127,21 @@ describe('peer manifest pins the verified DSH cores', () => {
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { peerDependencies: Record<string, string> }
     for (const name of DSH_SERVICE_PEERS) {
-      expect(pkg.peerDependencies[name], `${name} missing from peerDependencies`).toBe('0.2.1-rc.2')
+      expect(pkg.peerDependencies[name], `${name} missing from peerDependencies`).toBe('0.2.1-rc.3')
     }
   })
 
-  it('bundles the official atomic-write helper instead of requiring a host peer', () => {
-    // The Desktop report could not resolve this peer. Keep the official
-    // implementation and include it in lib so runtime resolution is unnecessary.
+  it('bundles official utility helpers instead of requiring host peers', () => {
+    // Standalone CLI execution uses ordinary Node resolution, not the host
+    // loader. Keep the official implementations in lib so these peers are
+    // unnecessary in both booted hosts and autoInstallPeers:false profiles.
     const pkg = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { peerDependencies: Record<string, string>, devDependencies: Record<string, string> }
-    expect(pkg.devDependencies['@deepseek-ai/dsh-atomic-write']).toBe('0.2.1-rc.2')
-    expect(pkg.peerDependencies['@deepseek-ai/dsh-atomic-write']).toBeUndefined()
+    for (const name of ['@deepseek-ai/dsh-atomic-write', '@deepseek-ai/dsh-home-paths']) {
+      expect(pkg.devDependencies[name]).toBe('0.2.1-rc.3')
+      expect(pkg.peerDependencies[name]).toBeUndefined()
+    }
   })
 
   it('pi-ai is a pinned runtime dependency, not a peer', () => {

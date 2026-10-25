@@ -40,14 +40,18 @@ export default [
     clean: true,
     define: VERSION_DEFINE,
     deps: {
-      // Ship the official helper without requiring an App-provided module.
-      alwaysBundle: ['@deepseek-ai/dsh-atomic-write'],
+      // Ship official helpers without requiring App/profile-provided modules.
+      // The standalone CLI uses ordinary Node resolution and cannot rely on
+      // the host loader's runtime interception for these utility packages.
+      alwaysBundle: [
+        '@deepseek-ai/dsh-atomic-write',
+        '@deepseek-ai/dsh-home-paths',
+      ],
       neverBundle: [
         '@earendil-works/pi-ai',
         '@deepseek-ai/schemastery',
         '@deepseek-ai/cordis',
         '@deepseek-ai/dsh-attachment',
-        '@deepseek-ai/dsh-home-paths',
         '@deepseek-ai/dsh-host-webserver',
         '@deepseek-ai/dsh-llm',
         '@deepseek-ai/dsh-llm-pi-ai',

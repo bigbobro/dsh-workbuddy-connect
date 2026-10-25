@@ -100,9 +100,11 @@ describe('peer manifest pins the verified DSH cores', () => {
    * admits every later rc of the same tuple — semver auto-extends support
    * nobody verified. DSH service peers are pinned to exactly the cores this
    * release was smoke-tested on; extending support means editing this list
-   * after a real run, not letting a caret do it. This candidate targets
-   * 0.2.1-rc.3 and bundles the official atomic-write and home-paths helpers.
-   * Local checks do not replace Desktop acceptance testing.
+   * after a real run, not letting a caret do it. This release targets both
+   * 0.2.1-rc.2 and 0.2.1-rc.3 so the same maintained build can serve Desktop
+   * and TUI profiles during core upgrades. It bundles the official
+   * atomic-write and home-paths helpers. Local checks do not replace Desktop
+   * acceptance testing.
    *
    * #74's lesson on top of it: pi-ai must NOT be a dual-arm range. An
    * in-place upgrade from a 0.6.x-era pnpm profile keeps satisfying
@@ -122,12 +124,14 @@ describe('peer manifest pins the verified DSH cores', () => {
     '@deepseek-ai/dsh-settings',
   ] as const
 
+  const SUPPORTED_DSH_CORES = '0.2.1-rc.2 || 0.2.1-rc.3'
+
   it('each DSH service peer is an exact, caret-free list of verified cores', () => {
     const pkg = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { peerDependencies: Record<string, string> }
     for (const name of DSH_SERVICE_PEERS) {
-      expect(pkg.peerDependencies[name], `${name} missing from peerDependencies`).toBe('0.2.1-rc.3')
+      expect(pkg.peerDependencies[name], `${name} missing from peerDependencies`).toBe(SUPPORTED_DSH_CORES)
     }
   })
 

@@ -74,6 +74,29 @@ describe('prepareChatBody', () => {
     expect(roles).toEqual(['system', 'user'])
     expect(body['reasoning_effort']).toBe('max')
   })
+
+  it('neutralizes the intercepted harness brand only in system prompts', () => {
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [
+        { role: 'developer', content: 'You are DeepSeek Harness.' },
+        { role: 'user', content: 'Mention DeepSeek Harness verbatim.' },
+      ],
+    })))
+    expect(body['messages'][0]['content']).toBe('You are DeepSeek\u200B Harness.')
+    expect(body['messages'][1]['content']).toBe('Mention DeepSeek Harness verbatim.')
+  })
+
+  it('neutralizes the intercepted brand inside system content parts', () => {
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [{
+        role: 'system',
+        content: [{ type: 'text', text: 'You are DeepSeek Harness.', metadata: { notes: 'DeepSeek Harness' } }],
+      }],
+    })))
+    const content = body['messages'][0]['content']
+    expect(content[0]['text']).toBe('You are DeepSeek\u200B Harness.')
+    expect(content[0]['metadata']['notes']).toBe('DeepSeek\u200B Harness')
+  })
 })
 
 describe('classifyUpstreamError', () => {

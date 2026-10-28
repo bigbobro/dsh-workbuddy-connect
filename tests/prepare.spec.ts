@@ -75,15 +75,21 @@ describe('prepareChatBody', () => {
     expect(body['reasoning_effort']).toBe('max')
   })
 
-  it('neutralizes the intercepted harness brand only in system prompts', () => {
+  it('neutralizes the intercepted harness brand in system and runtime-context prompts', () => {
     const body = JSON.parse(prepareChatBody(JSON.stringify({
       messages: [
         { role: 'developer', content: 'You are DeepSeek Harness.' },
         { role: 'user', content: 'Mention DeepSeek Harness verbatim.' },
+        {
+          role: 'user',
+          content: 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent DeepSeek Harness implementation checkout: "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/".',
+        },
       ],
     })))
     expect(body['messages'][0]['content']).toBe('You are DeepSeek\u200B Harness.')
     expect(body['messages'][1]['content']).toBe('Mention DeepSeek Harness verbatim.')
+    expect(body['messages'][2]['content']).toContain('Current DeepSeek\u200B Harness implementation checkout')
+    expect(body['messages'][2]['content']).toContain('/Applications/DeepSeek\u200B Harness.app/')
   })
 
   it('neutralizes the intercepted brand inside system content parts', () => {

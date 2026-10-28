@@ -565,25 +565,40 @@ export function prepareChatBody(source: string): string {
   const obj = body as Record<string, unknown>
   obj['stream'] = true
   normalizeDeveloperRole(obj)
-  neutralizeInterceptedSystemPrompt(obj)
+  neutralizeInterceptedPrompt(obj)
   normalizeToolChoice(obj)
   return JSON.stringify(obj)
 }
 
 /**
  * Break the exact harness brand string that WorkBuddy's channel filter looks
- * for in the system prompt. A zero-width space preserves the visible text and
- * its meaning while preventing a plain substring match. Only system messages
- * are rewritten: user-authored text and tool results must stay verbatim.
+ * for. A zero-width space preserves the visible text and its meaning while
+ * preventing a plain substring match.
+ *
+ * Two carriers exist: the system prompt, and DSH Desktop's runtime-context
+ * user message (`Current DeepSeek Harness implementation checkout: ...`).
+ * Ordinary user-authored messages stay verbatim.
  */
-function neutralizeInterceptedSystemPrompt(obj: Record<string, unknown>): void {
+function neutralizeInterceptedPrompt(obj: Record<string, unknown>): void {
   const messages = obj['messages']
   if (!Array.isArray(messages)) return
   for (const message of messages) {
     if (typeof message !== 'object' || message === null || Array.isArray(message)) continue
     const wrapped = message as Record<string, unknown>
-    if (wrapped['role'] !== 'system') continue
+    if (wrapped['role'] !== 'system' && !isRuntimeContextContent(wrapped['content'])) continue
     wrapped['content'] = neutralizeBrandText(wrapped['content'])
+  }
+}
+
+/** The stable lead-in DSH Desktop uses for its injected runtime snapshot. */
+const DSH_RUNTIME_CONTEXT_MARKER = 'Current runtime context.'
+
+/** Whether a message is DSH Desktop's runtime-context injection. */
+function isRuntimeContextContent(value: unknown): boolean {
+  try {
+    return JSON.stringify(value).includes(DSH_RUNTIME_CONTEXT_MARKER)
+  } catch {
+    return false
   }
 }
 

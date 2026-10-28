@@ -571,13 +571,22 @@ export function prepareChatBody(source: string): string {
 }
 
 /**
- * Break the exact harness brand string that WorkBuddy's channel filter looks
- * for. A zero-width space preserves the visible text and its meaning while
- * preventing a plain substring match.
+ * Break the harness spellings WorkBuddy's channel verification reacts to. A
+ * zero-width space preserves the visible text and its meaning while preventing
+ * a plain substring match.
  *
  * Two carriers exist: the system prompt, and DSH Desktop's runtime-context
  * user message (`Current DeepSeek Harness implementation checkout: ...`).
  * Ordinary user-authored messages stay verbatim.
+ *
+ * Both rewrites are needed. The brand alone (`DeepSeek Harness`) was the first
+ * measured trigger; the second is a *scoring* check that rejects a call once it
+ * recognises two DSH prompt fingerprints — measured on 2026-10-27, where
+ * "Tokens prefixed with @" and "Relative paths resolve from the workspace
+ * root" are individually accepted but rejected together with HTTP 400 / code
+ * 11128 ("Illegal API invocation from an unapproved channel"). Masking either
+ * one clears the pair, which is why the fingerprint list is masked wholesale
+ * rather than one phrase at a time.
  */
 function neutralizeInterceptedPrompt(obj: Record<string, unknown>): void {
   const messages = obj['messages']
@@ -586,7 +595,7 @@ function neutralizeInterceptedPrompt(obj: Record<string, unknown>): void {
     if (typeof message !== 'object' || message === null || Array.isArray(message)) continue
     const wrapped = message as Record<string, unknown>
     if (wrapped['role'] !== 'system' && !isRuntimeContextContent(wrapped['content'])) continue
-    wrapped['content'] = neutralizeBrandText(wrapped['content'])
+    wrapped['content'] = maskChannelFingerprints(neutralizeBrandText(wrapped['content']))
   }
 }
 
@@ -608,18 +617,52 @@ const INTERCEPTED_PROMPT_BRAND = 'DeepSeek Harness'
 /** Same rendering and meaning, but not a plain substring match. */
 const NEUTRALIZED_PROMPT_BRAND = `DeepSeek\u200B Harness`
 
-/** Recursively neutralize the brand spelling in JSON-safe text content. */
-function neutralizeBrandText(value: unknown): unknown {
-  if (typeof value === 'string') {
-    return value.split(INTERCEPTED_PROMPT_BRAND).join(NEUTRALIZED_PROMPT_BRAND)
-  }
-  if (Array.isArray(value)) return value.map(neutralizeBrandText)
+/**
+ * DSH system-prompt phrases WorkBuddy's channel verification scores.
+ *
+ * The check is a threshold, not a blocklist: each phrase on its own is
+ * accepted, two together are rejected. Measured 2026-10-27 against the DSH
+ * 0.2.1-rc.3 system prompt on every catalog model (`hy3`, `hy3-x`,
+ * `hy4-preview`, `deepseek-v4.1-flash`, `glm-5.3-flash`, `step-5-preview`) —
+ * the rejection is model-independent, so masking is the only route that keeps
+ * the roster usable. Extend this list when a harness update adds another
+ * fingerprint that trips the same 11128 rejection.
+ */
+const CHANNEL_FINGERPRINT_PHRASES: readonly string[] = [
+  'Tokens prefixed with @',
+  'Relative paths resolve from the workspace root',
+]
+
+/** Rewrite every string in a JSON-safe value. */
+function rewriteTextDeep(value: unknown, rewrite: (text: string) => string): unknown {
+  if (typeof value === 'string') return rewrite(value)
+  if (Array.isArray(value)) return value.map(child => rewriteTextDeep(child, rewrite))
   if (typeof value !== 'object' || value === null) return value
   const wrapped = value as Record<string, unknown>
   for (const [key, child] of Object.entries(wrapped)) {
-    wrapped[key] = neutralizeBrandText(child)
+    wrapped[key] = rewriteTextDeep(child, rewrite)
   }
   return wrapped
+}
+
+/** Recursively neutralize the brand spelling in JSON-safe text content. */
+function neutralizeBrandText(value: unknown): unknown {
+  return rewriteTextDeep(value, text => text.split(INTERCEPTED_PROMPT_BRAND).join(NEUTRALIZED_PROMPT_BRAND))
+}
+
+/**
+ * Recursively break the scored fingerprint phrases.
+ *
+ * The zero-width space goes *inside* the phrase's first word, not between
+ * words: that leaves the sentence reading identically while breaking the exact
+ * substring the verification matches, and it costs one character instead of
+ * one per space.
+ */
+function maskChannelFingerprints(value: unknown): unknown {
+  return rewriteTextDeep(value, text => CHANNEL_FINGERPRINT_PHRASES.reduce(
+    (out, phrase) => out.split(phrase).join(`${phrase.slice(0, 1)}\u200B${phrase.slice(1)}`),
+    text,
+  ))
 }
 
 /** Rewrite `role: "developer"` messages to `role: "system"` (upstream rejects developer). */

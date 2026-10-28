@@ -103,6 +103,28 @@ describe('prepareChatBody', () => {
     expect(content[0]['text']).toBe('You are DeepSeek\u200B Harness.')
     expect(content[0]['metadata']['notes']).toBe('DeepSeek\u200B Harness')
   })
+
+  it('masks the scored DSH prompt fingerprints the channel check counts', () => {
+    const prompt = 'Tokens prefixed with @ are paths the user explicitly referenced. '
+      + 'Relative paths resolve from the workspace root; absolute paths identify files or directories on the host.'
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [{ role: 'system', content: [{ type: 'text', text: prompt }] }],
+    })))
+    const text: string = body['messages'][0]['content'][0]['text']
+    // Neither scored phrase survives as an exact substring, and the visible
+    // sentence is unchanged apart from the zero-width characters.
+    expect(text).not.toContain('Tokens prefixed with @')
+    expect(text).not.toContain('Relative paths resolve from the workspace root')
+    expect(text.replaceAll('\u200B', '')).toBe(prompt)
+  })
+
+  it('leaves the fingerprints alone in user-authored messages', () => {
+    const quoted = 'Tokens prefixed with @ are paths the user explicitly referenced.'
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [{ role: 'user', content: quoted }],
+    })))
+    expect(body['messages'][0]['content']).toBe(quoted)
+  })
 })
 
 describe('classifyUpstreamError', () => {

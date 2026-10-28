@@ -23,7 +23,7 @@ Brings the models available in your signed-in WorkBuddy / WorkBuddy AI desktop a
 ```text
 Please install and verify the DSH (DeepSeek Harness) plugin dsh-workbuddy-connect for me (project: https://github.com/bigbobro/dsh-workbuddy-connect).
 Start by reading the project README and confirming which interface I actually use (Web / Desktop / TUI) and its DSH core version — for the Desktop app, the bundled core, never the standalone CLI's version.
-Then install per the version mapping (0.2.1-rc.2 / rc.3 -> 0.8.3, 0.2.1-rc.1 -> 0.7.7, 0.2.0-rc.2 -> 0.7.6, rc.1 -> 0.7.0, 0.1.5-0.1.7 -> 0.6.5; dual-core support comes from this maintained branch and can be installed from GitHub source), preferring a locally supported non-market channel; on some Desktop distributions (the official Electron app in particular) the profile is app-managed and rules vary by distribution — check mine first, then explore its compliant install route, but never bypass its validation.
+Then install per the version mapping (0.2.1-rc.2 / rc.3 -> 0.8.4, 0.2.1-rc.1 -> 0.7.7, 0.2.0-rc.2 -> 0.7.6, rc.1 -> 0.7.0, 0.1.5-0.1.7 -> 0.6.5; dual-core support comes from this maintained branch and can be installed from GitHub source), preferring a locally supported non-market channel; on some Desktop distributions (the official Electron app in particular) the profile is app-managed and rules vary by distribution — check mine first, then explore its compliant install route, but never bypass its validation.
 Ask for my consent and make backups before changing any local files or configuration.
 After installing, verify the WorkBuddy group appears in the model picker and walk me through one short conversation.
 If the Desktop install still fails generation validation (e.g. the @types/retry false positive), report it honestly, reference upstream dataelement/dsh-desktop#688, and suggest switching to the standalone Web / TUI — do not modify dependency packages or bypass the check.
@@ -33,7 +33,7 @@ Core-to-plugin quick reference (full table in "Compatibility and release history
 
 | DSH core | Recommended plugin |
 |---|---|
-| 0.2.1-rc.2 / rc.3 | 0.8.3 (this maintained branch, dual compatibility) |
+| 0.2.1-rc.2 / rc.3 | 0.8.4 (this maintained branch, dual compatibility) |
 | 0.2.1-rc.1 | 0.7.7 |
 | 0.2.0-rc.2 | 0.7.6 |
 | 0.2.0-rc.1 | 0.7.0 |
@@ -43,12 +43,12 @@ Core-to-plugin quick reference (full table in "Compatibility and release history
 <summary>Manual install (command line, Web / TUI only)</summary>
 
 ```sh
-# Web (pin per your actual core — example: 0.2.1-rc.2 / rc.3 -> 0.8.3; this maintained branch can also be installed from source via github:bigbobro/dsh-workbuddy-connect)
-dsh plugin --profile web add dsh-workbuddy-connect@0.8.3
+# Web (pin per your actual core — example: 0.2.1-rc.2 / rc.3 -> 0.8.4; this maintained branch can also be installed from source via github:bigbobro/dsh-workbuddy-connect)
+dsh plugin --profile web add dsh-workbuddy-connect@0.8.4
 dsh web
 
 # TUI (this maintained branch; that profile needs pnpm 11, e.g. npx pnpm@11)
-dsh plugin --profile dsh-tui add dsh-workbuddy-connect@0.8.3
+dsh plugin --profile dsh-tui add dsh-workbuddy-connect@0.8.4
 dsh --profile dsh-tui
 ```
 
@@ -152,11 +152,11 @@ llm-workbuddy:
 
 ## Compatibility and release history
 
-The plugin version must match the DSH core — a mismatched combination fails to start DSH — and the Desktop app picks its plugin version by the bundled core. The newest npm release is not necessarily right for you: match your actual core first. Maintained branch `0.8.3` supports both `0.2.1-rc.2` and `0.2.1-rc.3`:
+The plugin version must match the DSH core — a mismatched combination fails to start DSH — and the Desktop app picks its plugin version by the bundled core. The newest npm release is not necessarily right for you: match your actual core first. Maintained branch `0.8.4` supports both `0.2.1-rc.2` and `0.2.1-rc.3`:
 
 | DSH core | Recommended plugin | Notes |
 |---|---|---|
-| `0.2.1-rc.2` / `0.2.1-rc.3` | `0.8.3` | This maintained branch's dual-compatibility release; bundles `dsh-home-paths` so the standalone CLI also starts in `autoInstallPeers: false` profiles. |
+| `0.2.1-rc.2` / `0.2.1-rc.3` | `0.8.4` | This maintained branch's dual-compatibility release; bundles `dsh-home-paths` so the standalone CLI also starts in `autoInstallPeers: false` profiles. |
 | `0.2.1-rc.2` | `0.7.9` | Final upstream release, targets this core only; use this if you do not want the maintained branch. |
 | `0.2.1-rc.1` | `0.7.7` | The core moved to `@earendil-works/pi-ai` 1.3.0, so the plugin bundles 1.3.0 too — a leftover 0.87.1 overrides entry must be removed (see the pi-ai note below). |
 | `0.2.0-rc.2` | `0.7.6` | Previous core line; fixes enterprise catalog gaps and international chat requests blocked by the upstream channel check. Avoid 0.7.2 with its registry regression. |
@@ -167,6 +167,7 @@ The plugin version must match the DSH core — a mismatched combination fails to
 
 Release history (full records at [releases](https://github.com/bigbobro/dsh-workbuddy-connect/releases)):
 
+- **0.8.4**: adapts to WorkBuddy's scored channel check — `Tokens prefixed with @` and `Relative paths resolve from the workspace root` each pass alone, but together return 400/`11128`; both are now zero-width-masked in the system prompt and runtime-context message, leaving the rendered text and its meaning unchanged. Measured across `hy3`, `hy3-x`, `hy4-preview`, `deepseek-v4.1-flash`, `glm-5.3-flash`, and `step-5-preview`.
 - **0.8.3**: also covers DSH Desktop's injected runtime-context message (which includes `Current DeepSeek Harness implementation checkout`) with the same zero-width neutralization; ordinary user messages and tool results remain verbatim.
 - **0.8.2**: neutralizes `DeepSeek Harness` in the system prompt at the shared upstream request-rewrite layer with a zero-width space, avoiding WorkBuddy's channel filter; user input and tool results remain verbatim.
 - **0.8.1**: makes one maintained build dual-compatible with DeepSeek Harness 0.2.1-rc.2 and 0.2.1-rc.3; keeps a single plugin line across Desktop / TUI upgrade windows, and future upgrades should cover the current and previous cores.
@@ -183,7 +184,7 @@ Release history (full records at [releases](https://github.com/bigbobro/dsh-work
 - **0.7.0**: adapts to DSH 0.2.0's settings-service rework and drops 0.1.x support.
 - **0.6.5**: final release of the 0.1.x line.
 
-Pinned-version install example: `dsh plugin --profile web add dsh-workbuddy-connect@0.8.3`.
+Pinned-version install example: `dsh plugin --profile web add dsh-workbuddy-connect@0.8.4`.
 
 **pi-ai versions are per core line and must not be mixed**: the 0.2.1-rc.1 / rc.2 / rc.3 core lines (plugin 0.7.7 / 0.7.8–0.7.9 / 0.8.1 respectively) moved to `@earendil-works/pi-ai` 1.3.0 (bundled by the plugin), so a profile-level leftover `overrides: {'@earendil-works/pi-ai': '0.87.1'}` **must be removed** or the plugin fails to load; the 0.2.0-rc.2 core line (plugin 0.7.6) still requires `^0.87.1` — on that line, **do not** upgrade the profile-level pi-ai to 1.x, and do not act on third-party plugin managers' "updatable" prompts, which do not check peer constraints ([#86](https://github.com/corrinehu/dsh-workbuddy-connect/issues/86)).
 

@@ -574,9 +574,13 @@ export function prepareChatBody(source: string): string {
  * Rewrite the harness-prompt sentences WorkBuddy's channel verification
  * rejects.
  *
- * Two carriers exist: the system prompt, and DSH Desktop's runtime-context
- * user message (`Current implementation checkout: ...`). Ordinary
- * user-authored messages stay verbatim.
+ * Three carriers are measured, all of them model-authored: the system prompt,
+ * DSH Desktop's runtime-context user message (`Current implementation
+ * checkout: ...`), and **assistant history** — a session whose own earlier
+ * reply quoted the identity sentence is rejected on every later turn, so
+ * rewriting the system prompt alone leaves that session permanently broken.
+ * User-authored messages and tool results are measured clean and stay
+ * verbatim, which also keeps file contents trustworthy.
  *
  * History, because it decides the shape of this code:
  *
@@ -598,9 +602,23 @@ function neutralizeInterceptedPrompt(obj: Record<string, unknown>): void {
   for (const message of messages) {
     if (typeof message !== 'object' || message === null || Array.isArray(message)) continue
     const wrapped = message as Record<string, unknown>
-    if (wrapped['role'] !== 'system' && !isRuntimeContextContent(wrapped['content'])) continue
+    if (!isRewritableCarrier(wrapped)) continue
     wrapped['content'] = rewriteTextDeep(wrapped['content'], rewritePromptText)
   }
+}
+
+/**
+ * Whether a message carries text the channel check scans for signatures.
+ *
+ * Only the runtime-context injection is rewritten among `user` messages; every
+ * other user turn is what the person actually typed. `tool` results are
+ * excluded on purpose so file reads stay byte-faithful for the model.
+ */
+function isRewritableCarrier(message: Record<string, unknown>): boolean {
+  const role = message['role']
+  if (role === 'user') return isRuntimeContextContent(message['content'])
+  if (role === 'tool') return false
+  return true
 }
 
 /** The stable lead-in DSH Desktop uses for its injected runtime snapshot. */

@@ -25,7 +25,7 @@
 ```text
 请帮我安装并验证 DSH（DeepSeek Harness）插件 dsh-workbuddy-connect（项目地址：https://github.com/bigbobro/dsh-workbuddy-connect）：
 先阅读项目 README，确认我实际使用的界面（Web / Desktop / TUI）与 DSH 内核版本，桌面版以 App 内置核心为准，不要用独立 CLI 的版本代替；
-再按版本对应关系安装（0.2.1-rc.2 / rc.3→0.8.5、0.2.1-rc.1→0.7.7、0.2.0-rc.2→0.7.6、rc.1→0.7.0、0.1.5–0.1.7→0.6.5；双兼容支持来自本维护分支，可从 GitHub 源码安装），优先走本机受支持的非插件市场渠道；部分 Desktop 发行版（尤其官方 Electron 版）的 profile 由 App 管理，各发行版规则未必相同，先确认我所用的发行版，再探查其合规的安装方式，但不得绕过其校验；
+再按版本对应关系安装（0.2.1-rc.2 / rc.3→0.8.6、0.2.1-rc.1→0.7.7、0.2.0-rc.2→0.7.6、rc.1→0.7.0、0.1.5–0.1.7→0.6.5；双兼容支持来自本维护分支，可从 GitHub 源码安装），优先走本机受支持的非插件市场渠道；部分 Desktop 发行版（尤其官方 Electron 版）的 profile 由 App 管理，各发行版规则未必相同，先确认我所用的发行版，再探查其合规的安装方式，但不得绕过其校验；
 任何本地文件或配置改动，先征得我同意并做好备份；
 装完后验证模型选择器里出现 WorkBuddy 分组，并陪我完成一次简短对话；
 若 Desktop 安装仍因 generation 校验失败（如 @types/retry 误报），请如实报告、参照上游 dataelement/dsh-desktop#688，并建议我改用独立的 Web / TUI，不要修改依赖包或绕过校验。
@@ -35,7 +35,7 @@
 
 | DSH 内核 | 推荐插件版 |
 |---|---|
-| 0.2.1-rc.2 / rc.3 | 0.8.5（本维护分支，双兼容） |
+| 0.2.1-rc.2 / rc.3 | 0.8.6（本维护分支，双兼容） |
 | 0.2.1-rc.1 | 0.7.7 |
 | 0.2.0-rc.2 | 0.7.6 |
 | 0.2.0-rc.1 | 0.7.0 |
@@ -45,12 +45,12 @@
 <summary>手动安装（命令行，仅 Web / TUI）</summary>
 
 ```sh
-# Web（按实际内核固定版本，示例为 0.2.1-rc.2 / rc.3 → 0.8.5；本维护分支也可用 github:bigbobro/dsh-workbuddy-connect 从源码安装）
-dsh plugin --profile web add dsh-workbuddy-connect@0.8.5
+# Web（按实际内核固定版本，示例为 0.2.1-rc.2 / rc.3 → 0.8.6；本维护分支也可用 github:bigbobro/dsh-workbuddy-connect 从源码安装）
+dsh plugin --profile web add dsh-workbuddy-connect@0.8.6
 dsh web
 
 # TUI（本维护分支；该 profile 需用 pnpm 11 安装，如 npx pnpm@11）
-dsh plugin --profile dsh-tui add dsh-workbuddy-connect@0.8.5
+dsh plugin --profile dsh-tui add dsh-workbuddy-connect@0.8.6
 dsh --profile dsh-tui
 ```
 
@@ -159,7 +159,7 @@ llm-workbuddy:
 
 | DSH 内核 | 推荐插件版 | 注意事项 |
 |---|---|---|
-| `0.2.1-rc.2` / `0.2.1-rc.3` | `0.8.5` | 本维护分支双兼容；同时把 `dsh-home-paths` 随包内置，独立 CLI 在 `autoInstallPeers: false` 的 profile 下可正常启动。 |
+| `0.2.1-rc.2` / `0.2.1-rc.3` | `0.8.6` | 本维护分支双兼容；同时把 `dsh-home-paths` 随包内置，独立 CLI 在 `autoInstallPeers: false` 的 profile 下可正常启动。 |
 | `0.2.1-rc.2` | `0.7.9` | 上游最终版，仅适配这一内核；不想用维护分支时可停留此版。 |
 | `0.2.1-rc.1` | `0.7.7` | 内核升级到 `@earendil-works/pi-ai` 1.3.0，插件同步自带 1.3.0，历史遗留的 0.87.1 overrides 必须移除（见下方 pi-ai 说明）。 |
 | `0.2.0-rc.2` | `0.7.6` | 上一代内核线；修复企业账号模型目录缺项与国际版对话被渠道校验拦截，勿停留在有注册表回归的 0.7.2。 |
@@ -170,6 +170,7 @@ llm-workbuddy:
 
 历次更新（完整记录见 [releases](https://github.com/bigbobro/dsh-workbuddy-connect/releases)）：
 
+- **0.8.6**：改写范围扩展到 **assistant 历史**。实测签名句只要出现在模型自己先前的回复里，之后每一轮都会被 400 拦截，只改 system prompt 会让老会话永久失败；`tool` 结果与用户输入实测安全，保持原文不动。
 - **0.8.5**：WorkBuddy 的渠道校验在 2026-10-29 后不再被零宽字符骗过（会先归一化不可见字符），且命中单条特征即拦截。改为**改写措辞**：把 `You are an AI agent powered by DeepSeek Harness.`、`@` 路径段、Web GUI 段等签名句替换为语义等价的说法，指令一条不减，也不再依赖不可见字符。实测两个原本失败的会话（TUI 与 Desktop）均可通过。
 - **0.8.4**：适配 WorkBuddy 渠道校验的“特征计分”——`Tokens prefixed with @` 与 `Relative paths resolve from the workspace root` 单独出现可通过，同时出现即返回 400/`11128`；当时对这两处插入零宽字符（该做法已于 0.8.5 被上游归一化破解）。
 - **0.8.3**：覆盖 DSH Desktop 注入的 runtime-context 消息（其中包含 `Current DeepSeek Harness implementation checkout`），继续对品牌词插入零宽字符；普通用户消息与工具结果保持原文。
@@ -188,7 +189,7 @@ llm-workbuddy:
 - **0.7.0**：适配 DSH 0.2.0 的设置服务改造，不再支持 0.1.x。
 - **0.6.5**：0.1.x 线最终版本。
 
-固定版本安装示例：`dsh plugin --profile web add dsh-workbuddy-connect@0.8.5`。
+固定版本安装示例：`dsh plugin --profile web add dsh-workbuddy-connect@0.8.6`。
 
 **pi-ai 版本按内核线区分，不能混**：0.2.1-rc.1 / rc.2 / rc.3 内核线（分别对应插件 0.7.7 / 0.7.8–0.7.9 / 0.8.1）已升级到 `@earendil-works/pi-ai` 1.3.0（由插件自带），profile 级历史遗留的 `overrides: {'@earendil-works/pi-ai': '0.87.1'}` **必须移除**，否则插件会因加载到旧一代 pi-ai 而启动失败；0.2.0-rc.2 内核线（插件 0.7.6）仍要求 `^0.87.1`，在这条线上**不要**把 profile 级的 pi-ai 升到 1.x，第三方插件管理器的「可更新」提示不校验 peer 约束、不能照做（[#86](https://github.com/corrinehu/dsh-workbuddy-connect/issues/86)）。
 

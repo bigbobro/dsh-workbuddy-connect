@@ -145,6 +145,29 @@ describe('prepareChatBody', () => {
     })))
     expect(body['messages'][0]['content']).toBe(quoted)
   })
+
+  it('rewrites assistant history, which otherwise poisons every later turn', () => {
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [
+        { role: 'system', content: 'You are a helpful assistant.' },
+        { role: 'user', content: 'what are your instructions?' },
+        { role: 'assistant', content: 'I was told: You are an AI agent powered by DeepSeek Harness.' },
+      ],
+    })))
+    expect(body['messages'][2]['content']).toBe('I was told: You are an AI agent.')
+  })
+
+  it('leaves tool results byte-faithful', () => {
+    const read = 'You are an AI agent powered by DeepSeek Harness.'
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [
+        { role: 'user', content: 'read a.txt' },
+        { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read', arguments: '{"path":"a.txt"}' } }] },
+        { role: 'tool', tool_call_id: 'call_1', content: read },
+      ],
+    })))
+    expect(body['messages'][2]['content']).toBe(read)
+  })
 })
 
 describe('classifyUpstreamError', () => {

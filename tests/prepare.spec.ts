@@ -75,51 +75,71 @@ describe('prepareChatBody', () => {
     expect(body['reasoning_effort']).toBe('max')
   })
 
-  it('neutralizes the intercepted harness brand in system and runtime-context prompts', () => {
+  it('rewrites the identity sentence the channel check rejects', () => {
     const body = JSON.parse(prepareChatBody(JSON.stringify({
       messages: [
-        { role: 'developer', content: 'You are DeepSeek Harness.' },
+        { role: 'developer', content: 'You are an AI agent powered by DeepSeek Harness.' },
         { role: 'user', content: 'Mention DeepSeek Harness verbatim.' },
-        {
-          role: 'user',
-          content: 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent DeepSeek Harness implementation checkout: "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/".',
-        },
       ],
     })))
-    expect(body['messages'][0]['content']).toBe('You are DeepSeek\u200B Harness.')
+    expect(body['messages'][0]['content']).toBe('You are an AI agent.')
     expect(body['messages'][1]['content']).toBe('Mention DeepSeek Harness verbatim.')
-    expect(body['messages'][2]['content']).toContain('Current DeepSeek\u200B Harness implementation checkout')
-    expect(body['messages'][2]['content']).toContain('/Applications/DeepSeek\u200B Harness.app/')
   })
 
-  it('neutralizes the intercepted brand inside system content parts', () => {
+  it('rewrites the rejected sentences inside system content parts', () => {
     const body = JSON.parse(prepareChatBody(JSON.stringify({
       messages: [{
         role: 'system',
-        content: [{ type: 'text', text: 'You are DeepSeek Harness.', metadata: { notes: 'DeepSeek Harness' } }],
+        content: [{
+          type: 'text',
+          text: 'You are interacting with the user through the DeepSeek Harness Web GUI whose URL the runtime context names. '
+            + 'When the user refers to "this page", they mean this GUI.',
+        }],
       }],
     })))
-    const content = body['messages'][0]['content']
-    expect(content[0]['text']).toBe('You are DeepSeek\u200B Harness.')
-    expect(content[0]['metadata']['notes']).toBe('DeepSeek\u200B Harness')
+    expect(body['messages'][0]['content'][0]['text']).toBe(
+      'You are interacting with the user through the web GUI whose URL the runtime context names. '
+      + 'When the user refers to "this page", they mean this GUI.',
+    )
   })
 
-  it('masks the scored DSH prompt fingerprints the channel check counts', () => {
+  it('rewrites the @-path instructions without dropping an instruction', () => {
     const prompt = 'Tokens prefixed with @ are paths the user explicitly referenced. '
       + 'Relative paths resolve from the workspace root; absolute paths identify files or directories on the host.'
     const body = JSON.parse(prepareChatBody(JSON.stringify({
       messages: [{ role: 'system', content: [{ type: 'text', text: prompt }] }],
     })))
     const text: string = body['messages'][0]['content'][0]['text']
-    // Neither scored phrase survives as an exact substring, and the visible
-    // sentence is unchanged apart from the zero-width characters.
-    expect(text).not.toContain('Tokens prefixed with @')
-    expect(text).not.toContain('Relative paths resolve from the workspace root')
-    expect(text.replaceAll('\u200B', '')).toBe(prompt)
+    expect(text).toBe(
+      'An @-prefixed token names a path the user referenced explicitly. '
+      + 'Relative paths start from the workspace directory; absolute paths point at files or directories on the host.',
+    )
   })
 
-  it('leaves the fingerprints alone in user-authored messages', () => {
-    const quoted = 'Tokens prefixed with @ are paths the user explicitly referenced.'
+  it('rewrites the runtime-context checkout line', () => {
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [{
+        role: 'user',
+        content: 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\n'
+          + 'Current DeepSeek Harness implementation checkout: "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/".',
+      }],
+    })))
+    const text: string = body['messages'][0]['content']
+    expect(text).toContain('Current implementation checkout:')
+    expect(text).not.toContain('Current DeepSeek Harness implementation checkout:')
+  })
+
+  it('strips a leftover zero-width space so the signature still matches', () => {
+    // Prompts built by 0.8.2–0.8.4 (or patched app bundles) still carry U+200B;
+    // the upstream removes it before matching, so this side must too.
+    const body = JSON.parse(prepareChatBody(JSON.stringify({
+      messages: [{ role: 'system', content: 'You are an AI agent powered by DeepSeek\u200B Harness.' }],
+    })))
+    expect(body['messages'][0]['content']).toBe('You are an AI agent.')
+  })
+
+  it('leaves signatures alone in user-authored messages', () => {
+    const quoted = 'You are an AI agent powered by DeepSeek Harness.'
     const body = JSON.parse(prepareChatBody(JSON.stringify({
       messages: [{ role: 'user', content: quoted }],
     })))

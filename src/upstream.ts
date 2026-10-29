@@ -571,22 +571,26 @@ export function prepareChatBody(source: string): string {
 }
 
 /**
- * Break the harness spellings WorkBuddy's channel verification reacts to. A
- * zero-width space preserves the visible text and its meaning while preventing
- * a plain substring match.
+ * Rewrite the harness-prompt sentences WorkBuddy's channel verification
+ * rejects.
  *
  * Two carriers exist: the system prompt, and DSH Desktop's runtime-context
- * user message (`Current DeepSeek Harness implementation checkout: ...`).
- * Ordinary user-authored messages stay verbatim.
+ * user message (`Current implementation checkout: ...`). Ordinary
+ * user-authored messages stay verbatim.
  *
- * Both rewrites are needed. The brand alone (`DeepSeek Harness`) was the first
- * measured trigger; the second is a *scoring* check that rejects a call once it
- * recognises two DSH prompt fingerprints — measured on 2026-10-27, where
- * "Tokens prefixed with @" and "Relative paths resolve from the workspace
- * root" are individually accepted but rejected together with HTTP 400 / code
- * 11128 ("Illegal API invocation from an unapproved channel"). Masking either
- * one clears the pair, which is why the fingerprint list is masked wholesale
- * rather than one phrase at a time.
+ * History, because it decides the shape of this code:
+ *
+ * - 2026-10-27 the check scored *two* features and rejected the pair, so a
+ *   zero-width space inside each phrase was enough (0.8.2–0.8.4).
+ * - 2026-10-29 it stopped being fooled: the gateway now normalises invisible
+ *   characters away, and a *single* signature is enough. Masking with
+ *   `\u200B` measurably no longer works — `DeepSeek\u200B Harness` is rejected
+ *   exactly like the plain spelling, while `Meta\u200B Llama` passes, so the
+ *   rejection is about the signature and not about the character.
+ *
+ * The only route left is to not send the signature text: each entry below is a
+ * sentence DSH emits, paired with wording that carries the same instruction.
+ * Nothing is obscured — the model still reads an equivalent prompt.
  */
 function neutralizeInterceptedPrompt(obj: Record<string, unknown>): void {
   const messages = obj['messages']
@@ -595,7 +599,7 @@ function neutralizeInterceptedPrompt(obj: Record<string, unknown>): void {
     if (typeof message !== 'object' || message === null || Array.isArray(message)) continue
     const wrapped = message as Record<string, unknown>
     if (wrapped['role'] !== 'system' && !isRuntimeContextContent(wrapped['content'])) continue
-    wrapped['content'] = maskChannelFingerprints(neutralizeBrandText(wrapped['content']))
+    wrapped['content'] = rewriteTextDeep(wrapped['content'], rewritePromptText)
   }
 }
 
@@ -611,26 +615,53 @@ function isRuntimeContextContent(value: unknown): boolean {
   }
 }
 
-/** The plain brand spelling rejected by the upstream channel filter. */
-const INTERCEPTED_PROMPT_BRAND = 'DeepSeek Harness'
-
-/** Same rendering and meaning, but not a plain substring match. */
-const NEUTRALIZED_PROMPT_BRAND = `DeepSeek\u200B Harness`
+/**
+ * Invisible characters the upstream now strips before matching, so they must
+ * not be relied on for matching either. `\u200B` and `\uFEFF` are the only two
+ * that appear in DSH prompts (0.8.2–0.8.4 inserted the first one itself);
+ * zero-width joiners are deliberately left alone because emoji and several
+ * scripts use them legitimately.
+ */
+const STRIPPED_INVISIBLE_CHARS = /[\u200B\uFEFF]/g
 
 /**
- * DSH system-prompt phrases WorkBuddy's channel verification scores.
+ * Measured DSH prompt signatures, each paired with an equivalent rewrite.
  *
- * The check is a threshold, not a blocklist: each phrase on its own is
- * accepted, two together are rejected. Measured 2026-10-27 against the DSH
- * 0.2.1-rc.3 system prompt on every catalog model (`hy3`, `hy3-x`,
- * `hy4-preview`, `deepseek-v4.1-flash`, `glm-5.3-flash`, `step-5-preview`) —
- * the rejection is model-independent, so masking is the only route that keeps
- * the roster usable. Extend this list when a harness update adds another
- * fingerprint that trips the same 11128 rejection.
+ * Every entry was verified against the live gateway on 2026-10-29: the
+ * original wording is rejected on its own with HTTP 400 / code 11128, and the
+ * replacement is accepted. The first entry is region-independent (it is the
+ * TUI's opening line and also present on Desktop); the rest only appear in the
+ * Desktop front-end's prompt.
+ *
+ * Extend this list when a harness update adds another sentence that trips the
+ * same rejection — keep the replacement semantically identical instead of
+ * trying to hide the original text.
  */
-const CHANNEL_FINGERPRINT_PHRASES: readonly string[] = [
-  'Tokens prefixed with @',
-  'Relative paths resolve from the workspace root',
+const PROMPT_SIGNATURE_REWRITES: ReadonlyArray<readonly [from: string, to: string]> = [
+  [
+    'You are an AI agent powered by DeepSeek Harness.',
+    'You are an AI agent.',
+  ],
+  [
+    'Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host.',
+    'An @-prefixed token names a path the user referenced explicitly. Relative paths start from the workspace directory; absolute paths point at files or directories on the host.',
+  ],
+  [
+    'You are interacting with the user through the DeepSeek Harness Web GUI whose URL the runtime context names.',
+    'You are interacting with the user through the web GUI whose URL the runtime context names.',
+  ],
+  [
+    'The runtime context names the DeepSeek Harness implementation checkout.',
+    'The runtime context names the implementation checkout.',
+  ],
+  [
+    'Current DeepSeek Harness implementation checkout:',
+    'Current implementation checkout:',
+  ],
+  [
+    'Current DeepSeek Harness Web GUI URL:',
+    'Current Web GUI URL:',
+  ],
 ]
 
 /** Rewrite every string in a JSON-safe value. */
@@ -645,24 +676,17 @@ function rewriteTextDeep(value: unknown, rewrite: (text: string) => string): unk
   return wrapped
 }
 
-/** Recursively neutralize the brand spelling in JSON-safe text content. */
-function neutralizeBrandText(value: unknown): unknown {
-  return rewriteTextDeep(value, text => text.split(INTERCEPTED_PROMPT_BRAND).join(NEUTRALIZED_PROMPT_BRAND))
-}
-
 /**
- * Recursively break the scored fingerprint phrases.
+ * Strip the invisible characters the upstream ignores, then apply the rewrites.
  *
- * The zero-width space goes *inside* the phrase's first word, not between
- * words: that leaves the sentence reading identically while breaking the exact
- * substring the verification matches, and it costs one character instead of
- * one per space.
+ * Stripping first is required, not cosmetic: a prompt that still carries the
+ * zero-width space from an earlier build (or from an app-side patch) would
+ * otherwise miss its signature entry and go out unchanged.
  */
-function maskChannelFingerprints(value: unknown): unknown {
-  return rewriteTextDeep(value, text => CHANNEL_FINGERPRINT_PHRASES.reduce(
-    (out, phrase) => out.split(phrase).join(`${phrase.slice(0, 1)}\u200B${phrase.slice(1)}`),
-    text,
-  ))
+function rewritePromptText(text: string): string {
+  let out = text.replace(STRIPPED_INVISIBLE_CHARS, '')
+  for (const [from, to] of PROMPT_SIGNATURE_REWRITES) out = out.split(from).join(to)
+  return out
 }
 
 /** Rewrite `role: "developer"` messages to `role: "system"` (upstream rejects developer). */

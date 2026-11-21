@@ -55,7 +55,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          # No `cache: pnpm` here: on the common "already covered" run nothing is
+          # installed, the store never materialises, and setup-node's post step
+          # fails the whole job trying to save a cache for it. The store is
+          # cached explicitly below, only when dependencies are actually needed.
 
       - name: detect
         id: detect
@@ -83,6 +86,14 @@ jobs:
         env:
           CORE_VERSION: ${{ steps.detect.outputs.core }}
         run: node .github/scripts/dsh-core-watch.mjs --apply
+
+      - name: restore pnpm store
+        if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
 
       - name: install dependencies
         if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'

@@ -1,0 +1,184 @@
+name: dsh-core-watch
+
+# Every DSH prerelease (0.2.2-rc.1 -> rc.3 -> rc.5 ...) invalidates the plugin
+# until the pinned service peer list follows: dsh then skips the bundle
+# ("Plugin ... is incompatible with dsh <core>") and the WorkBuddy models
+# silently disappear from the model picker. This job watches the `next` channel
+# the desktop app tracks and, when the list has fallen behind, opens a ready to
+# merge PR (default) or an issue (dispatch with mode=issue).
+#
+# The TUI (@deepseek-harness-tui/dsh-tui) is published by another maintainer, so
+# its peer list cannot be fixed from here. It is still checked and reported, so
+# a run tells you whether the local TUI needs upgrading too.
+
+on:
+  schedule:
+    # Daily, low-traffic hour; DSH prereleases are published by hand.
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      core_version:
+        description: "Core version to check (default: the npm `next` dist-tag)"
+        required: false
+        type: string
+      mode:
+        description: What to do when the peer list does not cover the core
+        required: false
+        default: pr
+        type: choice
+        options: [pr, issue]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: dsh-core-watch
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  watch:
+    name: watch dsh core
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: detect
+        id: detect
+        env:
+          CORE_VERSION: ${{ inputs.core_version }}
+        run: node .github/scripts/dsh-core-watch.mjs
+
+      - name: summary
+        run: |
+          {
+            echo "### dsh core watch"
+            echo
+            echo "| item | value |"
+            echo "| --- | --- |"
+            echo "| core (\`next\`) | \`${{ steps.detect.outputs.core }}\` |"
+            echo "| service peers cover it | ${{ steps.detect.outputs.covered }} |"
+            echo "| TUI latest | \`${{ steps.detect.outputs.tui_version }}\` (covers: ${{ steps.detect.outputs.tui_covered }}) |"
+            echo "| manifest version | \`${{ steps.detect.outputs.manifest_version }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # --- uncovered -> open a PR with the declaration and a rebuilt lib/ ----
+      - name: apply declaration
+        id: apply
+        if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'
+        env:
+          CORE_VERSION: ${{ steps.detect.outputs.core }}
+        run: node .github/scripts/dsh-core-watch.mjs --apply
+
+      - name: install dependencies
+        if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'
+        run: pnpm install --frozen-lockfile
+
+      - name: rebuild lib
+        if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'
+        run: pnpm run build
+
+      # The pin, the spec constant and the bundled version string have to agree;
+      # version.spec is the cheapest place to prove it before a human looks.
+      - name: verify
+        if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'
+        run: |
+          pnpm run typecheck
+          pnpm exec vitest run tests/version.spec.ts
+
+      - name: open pull request
+        if: steps.detect.outputs.covered == 'false' && inputs.mode != 'issue'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CORE: ${{ steps.detect.outputs.core }}
+          TUI_VERSION: ${{ steps.detect.outputs.tui_version }}
+          TUI_COVERED: ${{ steps.detect.outputs.tui_covered }}
+          PREVIOUS: ${{ steps.detect.outputs.manifest_version }}
+          NEXT: ${{ steps.apply.outputs.next_version }}
+        run: |
+          set -euo pipefail
+          branch="chore/dsh-${CORE}-support"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add -A
+          git commit -m "chore: declare DSH ${CORE} support" \
+            -m "Add ${CORE} to the pinned service peer list and rebuild lib/ so WORKBUDDY_CONNECT_VERSION matches the manifest."
+          git push --force origin "$branch"
+
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')" ]; then
+            echo "pull request already open for $branch; branch updated in place"
+            exit 0
+          fi
+
+          tui_note="TUI \`${TUI_VERSION}\` covers \`${CORE}\`: **${TUI_COVERED}**."
+          if [ "$TUI_COVERED" != "true" ]; then
+            tui_note="${tui_note} The TUI has to be upgraded locally before its profile loads again."
+          fi
+
+          gh pr create \
+            --title "chore: declare DSH ${CORE} support" \
+            --body "$(printf '%s\n' \
+              "Automated by \`dsh-core-watch\`: the npm \`next\` channel moved to \`${CORE}\` and the pinned service peer list stopped covering it, so dsh skipped the bundle and the WorkBuddy models disappeared." \
+              "" \
+              "**Changes**" \
+              "- \`package.json\`: 5 service peers gain \`${CORE}\`; version \`${PREVIOUS}\` -> \`${NEXT}\`" \
+              "- \`tests/version.spec.ts\`: \`SUPPORTED_DSH_CORES\` follows" \
+              "- \`lib/\`: rebuilt so the bundled version matches the manifest" \
+              "" \
+              "**Checks**" \
+              "- \`pnpm run typecheck\`" \
+              "- \`vitest run tests/version.spec.ts\` (8 cases)" \
+              "" \
+              "**TUI**" \
+              "- ${tui_note}" \
+              "" \
+              "Merge, then reinstall the plugin in the affected profile:" \
+              '```' \
+              'dsh plugin --profile <profile> add "git+https://github.com/bigbobro/dsh-workbuddy-connect.git#main"' \
+              '```')"
+        # --- uncovered -> report only -------------------------------------
+      - name: open issue
+        if: steps.detect.outputs.covered == 'false' && inputs.mode == 'issue'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CORE: ${{ steps.detect.outputs.core }}
+          TUI_VERSION: ${{ steps.detect.outputs.tui_version }}
+          TUI_COVERED: ${{ steps.detect.outputs.tui_covered }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          title="chore: declare DSH ${CORE} support"
+          if [ -n "$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')" ]; then
+            echo "issue already open for $CORE"
+            exit 0
+          fi
+
+          gh issue create --title "$title" --body "$(printf '%s\n' \
+            "The npm \`next\` channel moved to \`${CORE}\`, but the pinned service peer list does not cover it, so dsh skips \`dsh-workbuddy-connect\` and the WorkBuddy models are missing." \
+            "" \
+            "Fix manually, or re-run this workflow with \`mode=pr\` to get a prepared pull request." \
+            "" \
+            '```' \
+            'node .github/scripts/dsh-core-watch.mjs --apply' \
+            'pnpm run build' \
+            'pnpm exec vitest run tests/version.spec.ts' \
+            '```' \
+            "" \
+            "**TUI**: \`${TUI_VERSION}\` covers \`${CORE}\`: **${TUI_COVERED}**. If false, upgrade \`@deepseek-harness-tui/dsh-tui\` locally as well.")" \
+            --label "dependencies" || true

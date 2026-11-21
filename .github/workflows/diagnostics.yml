@@ -33,13 +33,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.target_ref }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -71,7 +71,7 @@ jobs:
           pnpm exec vitest run tests/windows-powershell-registry-integration.spec.ts --maxWorkers=1 --no-file-parallelism 2>&1 | tee -a ci-logs/check.log
       - name: upload logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: check-log-${{ matrix.os }}
           path: ci-logs/

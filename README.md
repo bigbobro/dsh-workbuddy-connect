@@ -35,6 +35,7 @@
 
 | DSH 内核 | 推荐插件版 |
 |---|---|
+| 0.2.2-rc.1 / rc.3 / rc.5 | 0.8.11 |
 | 0.2.1-rc.2 / rc.3 | 0.8.6（本维护分支，双兼容） |
 | 0.2.1-rc.1 | 0.7.7 |
 | 0.2.0-rc.2 | 0.7.6 |
@@ -61,6 +62,20 @@ dsh --profile dsh-tui
 > **Desktop**：部分 Desktop 发行版（尤其官方 Electron 版）的 `desktop` profile 由 App 管理，官方版会直接拒绝独立 CLI 的 `--profile desktop`；其他发行版规则未必相同，请先检查你所用的发行版，不要盲用独立 CLI 的 `--profile desktop`。可以让 Agent 探查是否有合规的非市场安装路径，但不保证可行；切勿盲改 App 管理的目录或绕过其校验。
 
 **验证**：重启对应界面后，模型选择器出现「WorkBuddy / WorkBuddy AI」分组（只装一版就只验对应一组），并从分组里选一个模型完成一次简短对话、能正常回复，才算安装成功。
+
+### 更新到所有 profile
+
+插件是**每个 profile 各自安装**的。只更新 `desktop` 时，`dsh-tui` 和 `acp` 会继续跑旧版本——表现为 `skipping profile bundle` 被兼容校验拦下，或者模型列表里干脆没有 WorkBuddy 分组。ACP 客户端还会因为拿不到模型而建会话失败。
+
+仓库里带了脚本，逐个更新“已经在用这个插件”的 profile，并保持每个 profile 原有的来源（git 地址仍是 git，`link:` 仍指向本地仓库）：
+
+```sh
+scripts/update-all-profiles.sh            # desktop / dsh-tui / acp
+scripts/update-all-profiles.sh acp        # 只更新指定 profile
+scripts/update-all-profiles.sh -n         # 只打印将要执行的命令
+```
+
+它不会给没有安装该插件的 profile 新增依赖。更新后重启对应界面生效（App 会重载，TUI 重开即可）。
 
 ## 功能
 

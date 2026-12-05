@@ -135,6 +135,24 @@ export class WorkBuddyCatalogStore {
   }
 
   /**
+   * The most recently fetched saved catalog across every account.
+   *
+   * Exists for the pre-adoption seed: at process start the plugin has not yet
+   * resolved which account it will serve (that read may wait on a token
+   * refresh), but a client can already ask for a model — ACP creates a session
+   * a few hundred milliseconds after spawn. Serving the newest saved roster
+   * until `adoptIdentity` confirms or replaces it keeps that window usable; an
+   * account switch corrects it immediately afterwards.
+   */
+  newest(): SavedCatalog | undefined {
+    let newest: SavedCatalog | undefined
+    for (const entry of Object.values(this.load())) {
+      if (newest === undefined || entry.fetchedAtMs > newest.fetchedAtMs) newest = entry
+    }
+    return newest
+  }
+
+  /**
    * Remember a catalog for an account, replacing whatever was saved before.
    *
    * A failed write is swallowed: the plugin has already served these models,

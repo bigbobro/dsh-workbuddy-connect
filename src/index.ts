@@ -388,6 +388,16 @@ interface VariantRuntime {
   invalidate: () => void
   /** Whether the provider registered successfully. */
   registered: boolean
+  /**
+   * True while the catalog was seeded from the newest saved roster before any
+   * account had been adopted.
+   *
+   * `adoptIdentity` normally returns early when the adopted identity equals the
+   * last one; during this window the last one is "never seen", so the flag is
+   * what allows the first adoption (or the signed-out verdict) to run and
+   * either confirm or hide the optimistic roster.
+   */
+  optimisticSeed: boolean
 }
 
 /** One catalog request plus the identity state it is allowed to update. */
@@ -473,6 +483,18 @@ function createVariantRuntime(
   const visibilityStore = new WorkBuddyVisibilityStore(
     workbuddyVisibilityPath(variant.visibilityFilename),
   )
+  // First-seconds seed. Resolving the account reads a credential file and may
+  // wait on a token refresh, while an ACP client opens `session/new` roughly
+  // 0.4 s after spawn and names a model immediately; with the route still
+  // hidden that request fails with "no configured model". Serving the newest
+  // saved roster here keeps that window usable. It reveals nothing a later
+  // adoption would not: `adoptIdentity` re-seeds for the real account, and a
+  // signed-out verdict hides the group again.
+  const optimistic = savedCatalogs.newest()
+  if (optimistic !== undefined) {
+    catalog.set([...optimistic.models])
+    catalog.setVisible(true)
+  }
   const probeService = new WorkBuddyProbeService({
     store: probeStore,
     catalog,
@@ -499,14 +521,15 @@ function createVariantRuntime(
     visibilityStore,
     account: () => accountOf(variant.id),
     fallback,
-    catalogSource: 'fallback',
-    catalogFetchedAtMs: undefined,
+    catalogSource: optimistic === undefined ? 'fallback' : 'saved',
+    catalogFetchedAtMs: optimistic?.fetchedAtMs,
     catalogError: undefined,
     lastFetchAtMs: 0,
     catalogGeneration: 0,
     inflightFetch: undefined,
     invalidate: () => {},
     registered: false,
+    optimisticSeed: optimistic !== undefined,
   }
 }
 
@@ -760,7 +783,10 @@ export function apply(ctx: Context, config: Config): void {
   const adoptIdentity = (runtime: VariantRuntime, identity: string | undefined, account: string | undefined): void => {
     const id = runtime.variant.id
     const known = lastIdentities.get(id)
-    if (known === identity) return
+    if (known === identity && !runtime.optimisticSeed) return
+    // The optimistic roster is provisional: this adoption owns the verdict, so
+    // it clears the flag and always falls through to re-seed or hide.
+    runtime.optimisticSeed = false
     const hadCredential = known !== undefined
     if (identity === undefined) lastIdentities.delete(id)
     else lastIdentities.set(id, identity)

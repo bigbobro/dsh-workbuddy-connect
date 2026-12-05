@@ -524,4 +524,39 @@ describe('identity changes during catalog loading', () => {
     expect(saved.entries['uid-a:ent-1']).toBeUndefined()
     expect(saved.entries['uid-b:ent-1']).toBeDefined()
   }, 45_000)
+
+  it('serves the newest saved roster before the account settles (ACP cold start)', async () => {
+    const root = await tempDir()
+    const cnFile = join(root, 'cn.info')
+    // Expired token + a refresh that never answers: `store.current()` cannot
+    // resolve, so `adoptIdentity` never runs inside the window a client asks
+    // for models in. Only the pre-adoption seed can answer that request.
+    await writeFile(cnFile, JSON.stringify({
+      auth: { accessToken: 'at-cold', refreshToken: 'rt', expiresAt: Date.now() - 1_000, domain: 'copilot.tencent.com' },
+      account: { uid: 'uid-cold', nickname: 'cold', enterpriseId: 'ent-1' },
+    }))
+    await writeFile(join(root, '.workbuddy-catalog.json'), JSON.stringify({
+      version: 1,
+      entries: {
+        'uid-cold:ent-1': {
+          account: 'uid-cold:ent-1',
+          source: 'workbuddy:cli',
+          fetchedAtMs: Date.now() - 60_000,
+          models: [{ id: 'cold-start-model', name: 'Cold Start', contextWindow: 100_000, maxTokens: 1_000, supportsImages: false }],
+        },
+      },
+    }))
+    vi.stubEnv('DSH_HOME', root)
+    vi.stubEnv('WORKBUDDY_AUTH_FILE', cnFile)
+    vi.stubEnv('WORKBUDDY_AI_AUTH_FILE', join(root, 'absent.info'))
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+    // Pin the race: the credential read never answers, mirroring a spawn whose
+    // account resolution is still in flight when the client asks for a model.
+    vi.spyOn(WorkBuddyCredentialStore.prototype, 'current').mockImplementation(
+      () => new Promise<never>(() => {}),
+    )
+
+    const ctx = await boot()
+    expect((await ctx.llm.listModels('workbuddy')).map(model => model.id)).toEqual(['cold-start-model'])
+  }, 45_000)
 })

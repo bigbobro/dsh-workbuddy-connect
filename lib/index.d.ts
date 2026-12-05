@@ -1500,6 +1500,17 @@ declare class WorkBuddyCatalogStore {
   /** The saved catalog for one account, or `undefined` when there is none. */
   get(account: string): SavedCatalog | undefined;
   /**
+   * The most recently fetched saved catalog across every account.
+   *
+   * Exists for the pre-adoption seed: at process start the plugin has not yet
+   * resolved which account it will serve (that read may wait on a token
+   * refresh), but a client can already ask for a model — ACP creates a session
+   * a few hundred milliseconds after spawn. Serving the newest saved roster
+   * until `adoptIdentity` confirms or replaces it keeps that window usable; an
+   * account switch corrects it immediately afterwards.
+   */
+  newest(): SavedCatalog | undefined;
+  /**
    * Remember a catalog for an account, replacing whatever was saved before.
    *
    * A failed write is swallowed: the plugin has already served these models,
